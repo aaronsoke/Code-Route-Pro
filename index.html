@@ -827,14 +827,16 @@
             bottom: 0;
             background: rgba(0, 0, 0, 0.7);
             z-index: 1000;
-            display: none;
+            display: none !important;
             align-items: center;
             justify-content: center;
             padding: 20px;
+            pointer-events: none;
         }
         
         .legal-modal.active {
-            display: flex;
+            display: flex !important;
+            pointer-events: auto;
             animation: fadeIn 0.3s;
         }
         
@@ -925,13 +927,19 @@
         </div>
     </div>
     
-               <h3>📋 Mentions légales</h3>
+    <!-- MODAL MENTIONS LÉGALES (affiché uniquement au clic sur "Mentions légales" en bas de page) -->
+    <div class="legal-modal" id="legalModal" style="display: none;" onclick="if(event.target===this) closeLegalModal()">
+        <div class="legal-modal-content" style="position: relative;">
+            <button class="legal-modal-close" onclick="closeLegalModal()" aria-label="Fermer">×</button>
+            <h3>📋 Mentions légales</h3>
             <p><strong>Éditeur :</strong> Aaron SOKE</p>
             <p><strong>Contact :</strong> aaronsoke@gmail.com</p>
-            <p><strong>Objet :</strong> Application d'entraînement au code de la route (examen théorique français). Les contenus sont à titre informatif.</p>
-            <p><strong>Données :</strong> Les scores et statistiques sont stockés localement dans votre navigateur (localStorage). Aucune donnée personnelle n'est envoyée sur un serveur.</p>
+            <p><strong>Objet :</strong> Application d’entraînement au code de la route (examen théorique français). Les contenus sont à titre informatif.</p>
+            <p><strong>Données :</strong> Les scores et statistiques sont stockés localement dans votre navigateur (localStorage). Aucune donnée personnelle n’est envoyée sur un serveur.</p>
             <p><strong>Contenu :</strong> Cours et questions conformes au Code de la route en vigueur. Contenus pédagogiques originaux.</p>
             <p><strong>Hébergement :</strong> Ce site est hébergé par GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis (https://pages.github.com).</p>
+        </div>
+    </div>
     
     <!-- SOUND TOGGLE -->
     <div class="sound-toggle" onclick="toggleSound()" id="soundBtn">🔊</div>
@@ -2784,6 +2792,7 @@
             else if (tabName === 'stats') displayStats();
             else if (tabName === 'exam') resetExam();
             else if (tabName === 'games') backToGames();
+            else if (tabName === 'home') updateHomePrediction();
             
             window.scrollTo(0, 0);
         }
@@ -3062,11 +3071,19 @@
         }
         
         function openLegalModal() {
-            document.getElementById('legalModal').classList.add('active');
+            const modal = document.getElementById('legalModal');
+            if (modal) {
+                modal.style.display = '';
+                modal.classList.add('active');
+            }
         }
         
         function closeLegalModal() {
-            document.getElementById('legalModal').classList.remove('active');
+            const modal = document.getElementById('legalModal');
+            if (modal) {
+                modal.classList.remove('active');
+                modal.style.display = 'none';
+            }
         }
         
         function getDateString(d) {
@@ -3315,7 +3332,7 @@
                     <p>Temps : ${duration} minutes</p>
                     <div class="btn-group">
                         <button class="btn" onclick="reviewExam()">📝 Correction</button>
-                        <button class="btn-secondary" onclick="resetExam()">🔄 Nouveau</button>
+                        <button class="btn" onclick="resetExam()">🔄 Nouveau</button>
                     </div>
                 </div>
                 
@@ -3416,6 +3433,50 @@
             displayExamQuestion();
         }
         
+        // Prédiction IA : calcule probabilité de réussite et conseils
+        function computePrediction() {
+            if (examHistory.length === 0) {
+                return { percent: null, message: 'Passez des examens blancs pour obtenir une prédiction.', tips: ['Passez au moins un examen blanc (onglet Examen) pour voir votre probabilité de réussite.'] };
+            }
+            const totalExams = examHistory.length;
+            const passed = examHistory.filter(e => e.passed).length;
+            const avgScore = examHistory.reduce((sum, e) => sum + e.score, 0) / totalExams;
+            const bestScore = Math.max(...examHistory.map(e => e.score));
+            const lastScores = examHistory.slice(-3).map(e => e.score);
+            // Base : moyenne (35/40 ≈ 75%, 38 ≈ 90%, 32 ≈ 50%)
+            let percent = Math.round(20 + (avgScore - 20) * 2.2);
+            if (percent < 5) percent = 5;
+            if (percent > 98) percent = 98;
+            // Bonus tendance : derniers examens en hausse
+            if (lastScores.length >= 2 && lastScores[lastScores.length - 1] > lastScores[0]) percent = Math.min(98, percent + 6);
+            // Bonus si dernier examen réussi
+            if (examHistory.length > 0 && examHistory[examHistory.length - 1].passed) percent = Math.min(98, percent + 4);
+            // Message
+            let message = percent >= 85 ? 'Très bon niveau, vous êtes prêt(e) !' : percent >= 70 ? 'Bon niveau, continuez à réviser.' : percent >= 50 ? 'En progression, enchaînez les examens blancs.' : 'Réviser davantage les cours et les examens blancs.';
+            // Conseils
+            const tips = [];
+            if (percent < 75) tips.push('Enchaînez les examens blancs pour vous habituer aux conditions réelles.');
+            if (avgScore < 35 && totalExams < 5) tips.push('Révisez les cours puis refaites des examens pour progresser.');
+            if (bestScore >= 35 && percent < 80) tips.push('Vous avez déjà réussi un examen : visez la régularité (plusieurs fois ≥35).');
+            if (tips.length === 0) tips.push('Maintenez votre rythme et révisez les thèmes où vous hésitez (onglet Stats).');
+            return { percent, message, tips };
+        }
+        
+        function updateHomePrediction() {
+            const box = document.getElementById('homePrediction');
+            const percentEl = document.getElementById('homePredictionPercent');
+            const msgEl = document.getElementById('homePredictionMsg');
+            if (!box || !percentEl || !msgEl) return;
+            const p = computePrediction();
+            if (p.percent === null) {
+                box.style.display = 'none';
+                return;
+            }
+            box.style.display = 'block';
+            percentEl.textContent = p.percent + '%';
+            msgEl.textContent = p.message;
+        }
+        
         // Display stats
         function displayStats() {
             const content = document.getElementById('statsContent');
@@ -3424,6 +3485,10 @@
             if (examHistory.length === 0) {
                 content.innerHTML = '<div class="stat-card" style="grid-column: 1/-1;"><p style="color: var(--text-light); padding: 40px;">Aucun examen passé. Commencez par un test !</p></div>';
                 details.innerHTML = '';
+                const percentEl = document.getElementById('statsPredictionPercent');
+                const tipsEl = document.getElementById('statsAITips');
+                if (percentEl) percentEl.textContent = '---%';
+                if (tipsEl) tipsEl.innerHTML = '<p style="color: var(--text-light); margin-top: 15px;">Passez des examens blancs pour voir votre prédiction.</p>';
                 return;
             }
             
@@ -3431,6 +3496,12 @@
             const passed = examHistory.filter(e => e.passed).length;
             const avgScore = (examHistory.reduce((sum, e) => sum + e.score, 0) / totalExams).toFixed(1);
             const bestScore = Math.max(...examHistory.map(e => e.score));
+            
+            const pred = computePrediction();
+            const percentEl = document.getElementById('statsPredictionPercent');
+            const tipsEl = document.getElementById('statsAITips');
+            if (percentEl) percentEl.textContent = (pred.percent !== null ? pred.percent + '%' : '---%');
+            if (tipsEl) tipsEl.innerHTML = pred.tips.map(t => '<p style="margin: 8px 0; padding-left: 16px; border-left: 3px solid var(--primary);">💡 ' + t + '</p>').join('');
             
             content.innerHTML = `
                 <div class="stat-card">
@@ -3481,25 +3552,37 @@
         // INITIALISATION
         // =============================================
         window.addEventListener('load', () => {
-            // Charger progression cours
-            const savedProgress = localStorage.getItem('courseProgress');
-            if (savedProgress) courseProgress = JSON.parse(savedProgress);
-            
-            // Charger historique examens
-            const savedExamHistory = localStorage.getItem('examHistory');
-            if (savedExamHistory) examHistory = JSON.parse(savedExamHistory);
-            
-            // Charger streak
-            streakDays = parseInt(localStorage.getItem('streakDays')) || 0;
-            lastVisitDate = localStorage.getItem('lastVisitDate') || null;
-            document.getElementById('streakDays').textContent = streakDays;
-            updateStreak(); // Met à jour le streak du jour
-            
-            // Charger préférence son
-            soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
-            document.getElementById('soundBtn').textContent = soundEnabled ? '🔊' : '🔇';
-            
-            displayCourseList();
+            try {
+                // Charger progression cours (éviter crash si données corrompues)
+                try {
+                    const savedProgress = localStorage.getItem('courseProgress');
+                    if (savedProgress) courseProgress = JSON.parse(savedProgress);
+                } catch (e) { /* garder courseProgress par défaut */ }
+                
+                try {
+                    const savedExamHistory = localStorage.getItem('examHistory');
+                    if (savedExamHistory) examHistory = JSON.parse(savedExamHistory);
+                } catch (e) { /* garder examHistory par défaut */ }
+                
+                // Charger streak
+                streakDays = parseInt(localStorage.getItem('streakDays'), 10) || 0;
+                lastVisitDate = localStorage.getItem('lastVisitDate') || null;
+                const streakEl = document.getElementById('streakDays');
+                if (streakEl) streakEl.textContent = streakDays;
+                updateStreak();
+                
+                // Charger préférence son
+                soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
+                const soundEl = document.getElementById('soundBtn');
+                if (soundEl) soundEl.textContent = soundEnabled ? '🔊' : '🔇';
+                
+                displayCourseList();
+                updateHomePrediction();
+            } catch (err) {
+                console.error('Erreur au chargement:', err);
+                // Afficher au moins la liste des cours même en cas d'erreur
+                try { displayCourseList(); } catch (e) {}
+            }
         });
     </script>
 </body>
